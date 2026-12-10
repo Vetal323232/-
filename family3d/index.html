@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мы в 3D</title>
+<meta name="claude:search" content="Интерактивная 3D-сцена: трое — высокий парень в полосатой футболке, отец с бородкой и младший сын с гипсом на руке — стоят на холме над морем. Сцену можно вращать и приближать, а кнопки наводят камеру на каждого и заставляют помахать рукой. Мультяшные низкополигональные фигурки, похоже на семейную диораму.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: тёплая, семейная, летняя — как открытка с отдыха
+   IDEA: диорама-фигурки на подставке, снятые на обрыве над морем
+   PICTURE: живая 3D-сцена на весь первый экран, троих можно крутить
+   COLOUR and TYPE: морская синь, лайм с шорт старшего как акцент; Unbounded + Manrope
+   LAYOUT: короткий заголовок, сцена, ряд из трёх карточек-кнопок под ней */
+:root{color-scheme:light dark;--bg:light-dark(#eaf3f7,#0a1c26);--ink:light-dark(#0b2a3a,#e6f1f6);--sea:#0d4a6b;--lime:#c8f03a;--card:light-dark(#ffffff,#123040);--mute:light-dark(#4a6676,#9fb8c4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+header{padding:22px max(4vw,16px) 12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;max-width:1240px;margin:auto}
+h1{font:600 clamp(28px,5vw,44px)/1.05 Unbounded,system-ui,sans-serif;margin:0;text-wrap:balance}
+header p{margin:0;color:var(--mute)}
+.stage{position:relative;height:min(72vh,680px);min-height:380px;max-width:1240px;margin:0 auto;border-radius:22px;overflow:hidden;background:linear-gradient(#bcd9ea,#eef5f8)}
+@media(min-width:1290px){.stage{margin-inline:auto}}
+@media(max-width:1289px){.stage{margin-inline:max(4vw,16px)}}
+.stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;touch-action:none;cursor:grab}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--sea);font-weight:600}
+.hint{position:absolute;left:14px;bottom:12px;background:#0b2a3acc;color:#fff;padding:6px 12px;border-radius:99px;font-size:13px;pointer-events:none}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:16px max(4vw,16px) 32px;max-width:1240px;margin:auto}
+@media(min-width:1290px){.row{padding-inline:0}}
+button{font:inherit;color:inherit;background:var(--card);border:2px solid transparent;border-radius:16px;padding:12px 14px;min-height:64px;text-align:left;cursor:pointer;display:flex;gap:12px;align-items:center;box-shadow:0 2px 10px #0b2a3a14}
+button:hover{border-color:#0d4a6b44}
+button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+button[aria-pressed=true]{border-color:var(--sea);background:light-dark(#dff0f7,#18465c)}
+button b{display:block;font-weight:600}
+button small{color:var(--mute);font-size:13px}
+.dot{flex:none;width:30px;height:30px;border-radius:50%}
+@media(max-width:700px){.row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Мы втроём, в 3D</h1>
+  <p>Нажми на любого — камера подлетит, и он помашет рукой.</p>
+</header>
+<div class="stage" id="stage">
+  <div id="load">Собираем фигурки…</div>
+  <div class="hint">Крути мышкой или пальцем · колёсико — зум</div>
+</div>
+<div class="row" id="row">
+  <button data-i="-1" aria-pressed="true"><span class="dot" style="background:linear-gradient(135deg,#0d4a6b,#c8f03a)"></span><span><b>Все вместе</b><small>общий план</small></span></button>
+  <button data-i="0" aria-pressed="false"><span class="dot" style="background:repeating-linear-gradient(#fff 0 4px,#111 4px 7px)"></span><span><b>Старший</b><small>полоски и лаймовые шорты</small></span></button>
+  <button data-i="1" aria-pressed="false"><span class="dot" style="background:#3c4a5e"></span><span><b>Папа</b><small>бородка и синяя футболка</small></span></button>
+  <button data-i="2" aria-pressed="false"><span class="dot" style="background:repeating-linear-gradient(#f4f1ea 0 4px,#4a5a7a 4px 6px)"></span><span><b>Младший</b><small>майка и гипс</small></span></button>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+{
+const stage=document.getElementById('stage');
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;
+stage.prepend(R.domElement);document.getElementById('load').remove();
+
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(38,1,.05,400);
+cam.position.set(0,1.4,4.6);
+const ctl=new OrbitControls(cam,R.domElement);
+ctl.target.set(0,1,0);ctl.enableDamping=true;ctl.minDistance=1.1;ctl.maxDistance=9;ctl.maxPolarAngle=1.52;ctl.enablePan=false;
+
+// ---- textures from canvas
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t}
+const sky=tex(4,256,(g,w,h)=>{const l=g.createLinearGradient(0,0,0,h);l.addColorStop(0,'#8fbcd9');l.addColorStop(.55,'#cfe2ec');l.addColorStop(1,'#eef3f2');g.fillStyle=l;g.fillRect(0,0,w,h)});
+scene.background=sky;scene.fog=new THREE.Fog('#dbe8ee',30,260);
+// teen tee: white top, stripes, black bottom
+const teeT=tex(256,256,(g,w,h)=>{g.fillStyle='#f5f5f2';g.fillRect(0,0,w,h);g.fillStyle='#151515';for(let y=h*.28;y<h*.58;y+=11)g.fillRect(0,y,w,4);g.fillRect(0,h*.58,w,h)});
+// kid tank: cream with thin navy/brown stripes
+const tankT=tex(256,256,(g,w,h)=>{g.fillStyle='#f3efe6';g.fillRect(0,0,w,h);for(let y=10,i=0;y<h;y+=13,i++){g.fillStyle=i%2?'#4a5a7a':'#7a5a48';g.fillRect(0,y,w,3)}});
+// dad tee: slate navy with a light chest band
+const dadT=tex(256,256,(g,w,h)=>{g.fillStyle='#3c4a5e';g.fillRect(0,0,w,h);g.fillStyle='#c9d1dc';[[.1,.32],[.62,.82]].forEach(([a,b])=>{for(let x=w*a;x<w*b;x+=10)g.fillRect(x,h*.3,6,3)})});
+// teen shorts: black with lime leaf pattern
+const shortsT=tex(256,256,(g,w,h)=>{g.fillStyle='#1a1d12';g.fillRect(0,0,w,h);g.strokeStyle='#c8f03a';g.lineWidth=3;for(let i=0;i<140;i++){const x=rnd()*w,y=rnd()*h,a=rnd()*6.3,l=8+rnd()*16;g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);g.stroke()}});
+
+const M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.78,...o});
+const MT=t=>new THREE.MeshStandardMaterial({map:t,roughness:.85});
+
+// ---- world
+const sun=new THREE.DirectionalLight('#fff4e2',2.4);sun.position.set(4,7,5);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:1,far:20});sun.shadow.bias=-.0005;
+scene.add(sun,new THREE.HemisphereLight('#cfe6f5','#6b6a3c',1.1));
+const ground=new THREE.Mesh(new THREE.CircleGeometry(9,64),M('#a49a63'));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const sea=new THREE.Mesh(new THREE.PlaneGeometry(400,400),M('#3f7fa6',{roughness:.25,metalness:.1}));sea.rotation.x=-Math.PI/2;sea.position.y=-14;scene.add(sea);
+const leafM=['#4f7a2c','#5e8a33','#3f6626','#6f9a3e'].map(c=>M(c,{flatShading:true}));
+function bush(x,z,s){const g=new THREE.Group();for(let i=0;i<5;i++){const m=new THREE.Mesh(new THREE.IcosahedronGeometry(.5+rnd()*.4,0),leafM[i%4]);m.position.set((rnd()-.5)*1.2,.4+rnd()*.7,(rnd()-.5)*.8);m.castShadow=true;g.add(m)}g.position.set(x,0,z);g.scale.setScalar(s);scene.add(g)}
+[[-4.2,-2.2,1.3],[-5.4,-.4,1.2],[4,-2.4,1.4],[5.2,-.6,1.1],[-6.5,-4,1],[6.8,-4.5,1.1],[5.6,2,.9],[-5.8,2.4,.9]].forEach(a=>bush(...a));
+const grassM=M('#8f9a55',{flatShading:true});
+for(let i=0;i<160;i++){const a=rnd()*6.3,r=1.2+rnd()*7;const m=new THREE.Mesh(new THREE.ConeGeometry(.04,.2+rnd()*.25,4),grassM);m.position.set(Math.cos(a)*r,.12,Math.sin(a)*r);scene.add(m)}
+
+// ---- people
+function person(o){
+  const P=new THREE.Group(),skin=M(o.skin),hs=o.hs||1;
+  const add=(geo,mat,x,y,z,par=P)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;par.add(m);return m};
+  const bot=o.bottomTex?MT(o.bottomTex):M(o.bottom),top=MT(o.shirt),sleeve=M(o.sleeve||o.skin);
+  for(const s of[-1,1]){
+    add(new THREE.CapsuleGeometry(o.long?.075:.058,.7,6,14),o.long?bot:skin,s*.1,.45,0);
+    add(new THREE.BoxGeometry(.12,.08,.26),M(o.shoe),s*.1,.04,.03);
+    if(!o.long)add(new THREE.CylinderGeometry(.098,.105,.32,18),bot,s*.1,.69,0);
+  }
+  add(new THREE.CylinderGeometry(.2,.21,.16,28),bot,0,.88,0).scale.z=.74;
+  add(new THREE.CylinderGeometry(.2,.205,.6,32),top,0,1.16,0).scale.z=.72;
+  add(new THREE.SphereGeometry(.2,28,12,0,Math.PI*2,0,Math.PI/2),M(o.shoulder),0,1.46,0).scale.set(1,.42,.72);
+  add(new THREE.CylinderGeometry(.052,.06,.12),skin,0,1.52,0);
+  if(o.strap){const st=add(new THREE.BoxGeometry(.035,.78,.012),M('#141414'),0,1.18,.152);st.rotation.z=o.strap;
+    add(new THREE.BoxGeometry(.2,.16,.07),M('#1d1d1d'),-Math.sign(o.strap)*.2,.9,.16)}
+  // head
+  const H=new THREE.Group();H.position.y=1.55+.13*hs;H.scale.setScalar(hs);P.add(H);
+  add(new THREE.SphereGeometry(.12,32,24),skin,0,0,0,H).scale.set(1,1.13,1.06);
+  for(const s of[-1,1]){
+    add(new THREE.SphereGeometry(.028,12,8),skin,s*.12,0,0,H).scale.z=.6;
+    add(new THREE.SphereGeometry(.013,10,8),M('#2a1c14',{roughness:.3}),s*.042,.015,.112,H);
+    const b=add(new THREE.BoxGeometry(.04,.009,.01),M(o.brow),s*.043,.047,.112,H);b.rotation.z=s*(o.browTilt||0);
+  }
+  add(new THREE.SphereGeometry(.018,12,8),skin,0,-.015,.125,H).scale.set(1,1.3,1);
+  if(o.smile){const m=add(new THREE.TorusGeometry(.035,.008,8,20,Math.PI),M('#8a3c32'),0,-.05,.11,H);m.rotation.z=Math.PI;
+    add(new THREE.BoxGeometry(.055,.012,.006),M('#fffaf2'),0,-.054,.116,H)}
+  else add(new THREE.BoxGeometry(.04,.007,.01),M('#7a3e34'),0,-.058,.112,H);
+  if(o.hair){const h=add(new THREE.SphereGeometry(.128,28,14,0,Math.PI*2,0,1.25),M(o.hair),0,.012,-.008,H);h.scale.set(1,1.1,1.07);h.rotation.x=-.28;
+    if(o.spiky)for(let i=0;i<14;i++){const c=add(new THREE.ConeGeometry(.022,.06,5),M(o.hair),(rnd()-.5)*.16,.13,(rnd()-.3)*.12,H);c.rotation.set((rnd()-.5)*.6+.2,0,(rnd()-.5)*.6)}}
+  else add(new THREE.SphereGeometry(.122,28,14,0,Math.PI*2,0,.9),M(o.skin,{roughness:.35}),0,.008,-.004,H).scale.set(1,1.13,1.06);
+  if(o.beard){const b=add(new THREE.SphereGeometry(.124,28,14,-Math.PI*.15,Math.PI*1.3,1.75,1.1),M(o.beard,{roughness:1}),0,-.004,.004,H);b.scale.set(1,1.13,1.07)}
+  // arms: shoulder pivot -> elbow pivot
+  const arms={};
+  for(const s of[-1,1]){
+    const sh=new THREE.Group();sh.position.set(s*.25,1.42,0);P.add(sh);
+    add(new THREE.SphereGeometry(.072,16,12),o.sleeve?sleeve:skin,0,0,0,sh);
+    add(new THREE.CylinderGeometry(.07,.064,o.sleeve?.24:.27,16),o.sleeve?sleeve:skin,0,-.13,0,sh);
+    if(o.sleeve)add(new THREE.CapsuleGeometry(.05,.06,4,12),skin,0,-.25,0,sh);
+    const el=new THREE.Group();el.position.y=-.28;sh.add(el);
+    const cast=o.cast===s;
+    add(new THREE.CapsuleGeometry(cast?.062:.048,.2,6,12),cast?M('#f2efe6',{roughness:1}):skin,0,-.13,0,el);
+    add(new THREE.SphereGeometry(.052,14,10),skin,0,-.29,cast?.01:0,el).scale.set(.85,1.1,.7);
+    arms[s]={sh,el};
+  }
+  if(o.cap){const c=new THREE.Group();c.position.set(-.38,.96,.08);c.rotation.set(.3,.4,1.3);P.add(c);
+    add(new THREE.SphereGeometry(.1,20,10,0,Math.PI*2,0,Math.PI/2),M('#efece4'),0,0,0,c);
+    add(new THREE.CylinderGeometry(.09,.09,.01,20,1,false,-.9,1.8),M('#e4e0d6'),0,0,.07,c)}
+  P.position.set(...o.pos);P.rotation.y=o.ry||0;P.scale.setScalar(o.h/1.8);scene.add(P);
+  return {P,H,arms,pose:o.pose,wave:o.wave,t:9,focus:o.focus};
+}
+const teen=person({h:1.88,pos:[-.6,0,.05],ry:.12,skin:'#e9bb98',shirt:teeT,shoulder:'#f5f5f2',sleeve:'#f5f5f2',bottomTex:shortsT,shoe:'#2b2b2b',
+  hair:'#7a5a3c',spiky:1,brow:'#6a4a30',smile:1,strap:.62,cap:1,wave:-1,
+  pose:{'-1':[-.25,.3,-1.05,0],'1':[-.25,-.3,-1.05,0]}});
+const dad=person({h:1.76,pos:[.32,0,-.28],ry:-.08,skin:'#d9a07a',shirt:dadT,shoulder:'#3c4a5e',sleeve:'#3c4a5e',bottom:'#232a36',long:1,shoe:'#3a3a3a',
+  brow:'#6a5a4c',browTilt:-.12,beard:'#6f665c',strap:-.62,wave:-1,
+  pose:{'-1':[0,-.08,-.15,0],'1':[-.55,.12,-.95,0]}});
+const kid=person({h:1.22,hs:1.22,pos:[.62,0,.12],ry:-.1,skin:'#c98f68',shirt:tankT,shoulder:'#f3efe6',bottom:'#8a7b5c',shoe:'#4a4f5c',
+  hair:'#3a2a1e',brow:'#3a2a1e',cast:-1,wave:1,
+  pose:{'-1':[-.35,.35,-1.25,0],'1':[0,.06,-.1,0]}});
+const people=[teen,dad,kid];
+people.forEach(p=>{for(const s of[-1,1]){const[a,b,c,d]=p.pose[s];p.arms[s].sh.rotation.set(a,0,b);p.arms[s].el.rotation.set(c,0,d)}});
+
+// ---- focus + wave
+const views=[[0,1.4,4.6,0,1,0]];
+people.forEach(p=>{const w=new THREE.Vector3();p.H.getWorldPosition(w);views.push([w.x+.2,w.y+.05,w.z+2.1,w.x,w.y-.15,w.z])});
+let goal=null;
+const btns=[...document.querySelectorAll('#row button')];
+function pick(i){btns.forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i));const v=views[i+1];goal={c:new THREE.Vector3(v[0],v[1],v[2]),t:new THREE.Vector3(v[3],v[4],v[5])};if(i>=0)people[i].t=0}
+btns.forEach(b=>b.addEventListener('click',()=>pick(+b.dataset.i)));
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let down=null;
+R.domElement.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];goal=null});
+R.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;const r=R.domElement.getBoundingClientRect();
+  ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);
+  const hit=ray.intersectObjects(people.map(p=>p.P),true)[0];if(hit)people.forEach((p,i)=>{let o=hit.object;while(o){if(o===p.P)pick(i);o=o.parent}})});
+ctl.addEventListener('start',()=>{goal=null});
+
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function size(){const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<600?50:38;cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(size);ro.observe(stage);size();
+const clock=new THREE.Clock();
+R.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),.05),T=clock.elapsedTime;
+  if(goal){cam.position.lerp(goal.c,reduce?1:.06);ctl.target.lerp(goal.t,reduce?1:.06);if(cam.position.distanceTo(goal.c)<.01)goal=null}
+  people.forEach((p,i)=>{
+    if(!reduce){p.H.rotation.y=Math.sin(T*.5+i*2)*.12;p.H.rotation.z=Math.sin(T*.7+i)*.03;}
+    p.t+=dt;const s=p.wave,a=p.arms[s],[x,z,ex]=p.pose[s];
+    const on=p.t<2.6,k=reduce?1:.12;
+    const tz=on?s*-2.55:z,tx=on?0:x,tex=on?0:ex,tez=on?s*(-.35+Math.sin(T*10)*.45):0;
+    a.sh.rotation.z+=(tz-a.sh.rotation.z)*k;a.sh.rotation.x+=(tx-a.sh.rotation.x)*k;
+    a.el.rotation.x+=(tex-a.el.rotation.x)*k;a.el.rotation.z+=(tez-a.el.rotation.z)*k;
+    if(!reduce)p.P.scale.y=p.P.scale.x*(1+Math.sin(T*1.6+i)*.004);
+  });
+  ctl.update();R.render(scene,cam);
+});
+}
+</script>
+</body>
+</html>
